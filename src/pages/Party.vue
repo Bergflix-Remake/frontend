@@ -9,6 +9,7 @@ import { ExclamationIcon } from '@heroicons/vue/outline';
 import { getCurrentInstance, ref } from 'vue';
 import InfoRow from '@/stories/molecules/InfoRow/InfoRow.vue';
 import BetaBadge from '@/stories/atoms/BetaBadge.vue';
+import PlyrPlayer from '@/components/PlyrPlayer.vue';
 
 const partyEnabled = ref(false);
 const $confetti =
@@ -37,8 +38,9 @@ name: party
       </Title>
       <InfoRow :year="2023" :age="16" genre="Drama" />
       <figure>
-        <vue-plyr class="rounded-md">
+        <PlyrPlayer>
           <video
+            class="rounded-md"
             controls
             crossorigin="anonymous"
             playsinline
@@ -46,7 +48,7 @@ name: party
           >
             <source size="1080" src="/wo-partymode.mp4" type="video/mp4" />
           </video>
-        </vue-plyr>
+        </PlyrPlayer>
         <figcaption class="italic">❤️ an @DanHub für das Video!</figcaption>
       </figure>
 

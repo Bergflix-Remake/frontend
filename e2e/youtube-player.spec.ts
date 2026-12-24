@@ -38,16 +38,25 @@ test('uses the German YouTube controls and continues from the saved time', async
           PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2 },
           Player: class {
             constructor(iframe, { events }) {
+              this.iframe = iframe;
               window.addEventListener('message', this.onMessage = (event) => {
                 if (event.source !== iframe.contentWindow) return;
                 this.time = event.data.time;
-                events.onStateChange({ target: this, data: event.data.state });
+                if (typeof event.data.state === 'number') {
+                  events.onStateChange({ target: this, data: event.data.state });
+                }
               });
               iframe.dataset.apiReady = 'true';
             }
             getCurrentTime() { return this.time; }
             getDuration() { return 100; }
-            destroy() { window.removeEventListener('message', this.onMessage); }
+            destroy() {
+              if (!this.iframe.isConnected) {
+                throw new Error('The YouTube player is not attached to the DOM.');
+              }
+              document.documentElement.dataset.playerDestroyed = 'true';
+              window.removeEventListener('message', this.onMessage);
+            }
           },
         };
         window.onYouTubeIframeAPIReady();
@@ -59,6 +68,8 @@ test('uses the German YouTube controls and continues from the saved time', async
       contentType: 'text/html',
       body: `
         <button onclick="parent.postMessage({ state: 1, time: 61 }, '*')">Wiedergabe</button>
+        <button onclick="parent.postMessage({ time: 67 }, '*')">Fortschritt</button>
+        <button onclick="parent.postMessage({ state: 2, time: 69 }, '*')">Pause</button>
         <button onclick="parent.postMessage({ state: 0 }, '*')">Ende</button>
       `,
     }),
@@ -84,9 +95,17 @@ test('uses the German YouTube controls and continues from the saved time', async
       () => JSON.parse(localStorage.getItem('watchTimes') || '{}')[16],
     );
   expect(await watchTime()).toEqual({ watchTime: 61, duration: 100 });
+  await player.getByRole('button', { name: 'Fortschritt' }).click();
+  await expect.poll(watchTime).toEqual({ watchTime: 67, duration: 100 });
+  await player.getByRole('button', { name: 'Pause' }).click();
+  await expect.poll(watchTime).toEqual({ watchTime: 69, duration: 100 });
 
   await player.getByRole('button', { name: 'Ende' }).click();
   await expect(page.getByText('Danke fürs Ansehen!')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-player-destroyed',
+    'true',
+  );
   expect(await watchTime()).toBeUndefined();
 });
 
@@ -115,4 +134,49 @@ test('keeps native controls without caption tracks or the tracking API', async (
     player.getByRole('button', { name: /Untertitel/ }),
   ).toBeDisabled();
   await expect(page.getByRole('button', { name: /Untertitel/ })).toHaveCount(0);
+});
+
+test('does not attach a late YouTube player after navigating to Party', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/wo-partymode.mp4', (route) => route.abort());
+  await page.route(`${iframeUrl}?*`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: 'YouTube' }),
+  );
+  await page.route('https://www.youtube.com/iframe_api', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `document.documentElement.dataset.sdkLoaded = 'true';`,
+    }),
+  );
+
+  await page.goto(watchUrl);
+  const iframe = page.locator(`iframe[src^="${iframeUrl}"]`);
+  const html = page.locator('html');
+  await expect(iframe).toBeVisible();
+  await expect(html).toHaveAttribute('data-sdk-loaded', 'true');
+  await page.getByRole('link', { name: 'Party', exact: true }).click();
+  await expect(page.locator('.plyr--html5')).toBeVisible();
+  await expect(iframe).toHaveCount(0);
+
+  await page.evaluate(async () => {
+    const sdk = {
+      YT: {
+        Player: class {
+          constructor() {
+            document.documentElement.dataset.latePlayer = 'true';
+          }
+        },
+      },
+    };
+    Object.assign(window, sdk);
+    Reflect.get(window, 'onYouTubeIframeAPIReady')();
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => resolve()),
+    );
+  });
+  expect(await html.getAttribute('data-late-player')).toBeNull();
+  expect(errors).toEqual([]);
 });

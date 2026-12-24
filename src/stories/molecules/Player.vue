@@ -23,7 +23,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { PlayIcon } from '@heroicons/vue/solid';
 import { getWatchTime, setWatchTime, removeWatchTime } from '@/util/watchTime';
 import { loadYouTubeApi } from '@/util/youtube';
@@ -37,6 +37,8 @@ const props = defineProps<{
 const emit = defineEmits(['finished']);
 const nextButton = ref(false);
 const iframe = ref<HTMLIFrameElement | null>(null);
+let playbackFinished = false;
+let disposePlayer: (() => void) | undefined;
 
 const embedUrl = computed(() => {
   // YouTube owns the subtitle toggle and only offers it when tracks exist.
@@ -54,26 +56,37 @@ const embedUrl = computed(() => {
 });
 
 const finishPlayback = () => {
+  if (playbackFinished) return;
+  playbackFinished = true;
   nextButton.value = false;
   removeWatchTime(props.pageId);
   emit('finished');
 };
+
+// YouTube must destroy its player before Vue removes the iframe.
+watch(embedUrl, () => disposePlayer?.());
+onBeforeUnmount(() => disposePlayer?.());
 
 watch(
   iframe,
   (element, _, onCleanup) => {
     nextButton.value = false;
     if (!element) return;
+    playbackFinished = false;
 
     const pageId = props.pageId;
     let active = true;
     let timer: ReturnType<typeof setInterval> | undefined;
     let destroy: (() => void) | undefined;
-    onCleanup(() => {
+    const dispose = () => {
+      if (!active) return;
       active = false;
+      disposePlayer = undefined;
       clearInterval(timer);
       destroy?.();
-    });
+    };
+    disposePlayer = dispose;
+    onCleanup(dispose);
 
     loadYouTubeApi()
       .then(({ Player, PlayerState }) => {
@@ -81,7 +94,7 @@ watch(
         const player = new Player(element, {
           events: {
             onStateChange: ({ target, data }) => {
-              if (!active) return;
+              if (!active || playbackFinished) return;
               clearInterval(timer);
               if (data === PlayerState.ENDED) {
                 finishPlayback();
@@ -89,6 +102,7 @@ watch(
               }
 
               const saveProgress = () => {
+                if (playbackFinished) return;
                 const currentTime = target.getCurrentTime();
                 const duration = target.getDuration();
                 if (!(duration > 0) || !Number.isFinite(currentTime)) return;
