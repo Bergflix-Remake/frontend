@@ -37,7 +37,6 @@
     "vue": "^3.5.28",
     "vue-eslint-parser": "^10.2.0",
     "vue-instantsearch": "^4.23.1",
-    "vue-plyr": "^7.0.0",
     "vue-query": "^1.26.0",
     "vue-router": "^5.0.2",
     "vue-tsc": "^3.2.4",
@@ -56,6 +55,7 @@
     "@types/crypto-js": "^4.2.2",
     "crypto-js": "^4.2.0",
     "eslint": "^10.0.0",
+    "plyr": "3.8.4",
     "vue-confetti": "^2.3.0"
   },
   "engines": {

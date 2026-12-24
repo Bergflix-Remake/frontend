@@ -1,8 +1,8 @@
 <template>
   <div class="w-full h-full relative">
-    <vue-plyr ref="player" :key="vid">
+    <PlyrPlayer ref="player" :key="vid">
       <div data-plyr-provider="youtube" :data-plyr-embed-id="vid" />
-    </vue-plyr>
+    </PlyrPlayer>
     <button
       v-if="nextButton"
       class="absolute z-20 bottom-16 right-5 p-2 rounded-lg next-button"
@@ -14,8 +14,9 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue';
+import { ref, watch } from 'vue';
 import { PlayIcon } from '@heroicons/vue/solid';
+import PlyrPlayer from '@/components/PlyrPlayer.vue';
 import { getWatchTime, setWatchTime, removeWatchTime } from '@/util/watchTime';
 
 const props = defineProps<{
@@ -26,47 +27,47 @@ const props = defineProps<{
 
 const emit = defineEmits(['finished']);
 const nextButton = ref(false);
-const player = ref();
+const player = ref<InstanceType<typeof PlyrPlayer>>();
 const consoleStyles =
   'background-color: blue; color: white; padding: 2px 4px; border-radius: 4px; font-weight: bold; font-family: sans-serif; margin: 10px 0;';
 
-const watchTime = computed(() => getWatchTime(props.pageId));
+watch(
+  () => player.value?.player,
+  (playback, _, onCleanup) => {
+    nextButton.value = false;
+    if (!playback) return;
 
-watchEffect(() => {
-  if (player.value) {
-    player.value.player.on('ready', () => {
+    const restorePlayback = () => {
       console.debug('%cPlayer', consoleStyles, 'Ready');
-      // Set the current time to the saved time
-      player.value.player.currentTime = watchTime.value?.watchTime || 0;
-    });
-    player.value.player.on('timeupdate', () => {
+      playback.currentTime = getWatchTime(props.pageId)?.watchTime || 0;
+    };
+    const updatePlayback = () => {
       console.debug(
         '%cPlayer',
         consoleStyles,
         'Time Update:',
-        Math.round((player.value.player.currentTime + Number.EPSILON) * 100) /
-          100,
+        Math.round((playback.currentTime + Number.EPSILON) * 100) / 100,
         'Duration:',
-        player.value.player.duration,
+        playback.duration,
         'Ended:',
-        player.value.player.ended,
+        playback.ended,
       );
-      setWatchTime(
-        props.pageId,
-        player.value.player.currentTime,
-        player.value.player.duration,
-      );
+      setWatchTime(props.pageId, playback.currentTime, playback.duration);
       nextButton.value =
-        (props.outroTime &&
-          player.value.player.currentTime >= props.outroTime) ||
-        false;
+        !!props.outroTime && playback.currentTime >= props.outroTime;
+    };
+
+    playback.on('ready', restorePlayback);
+    playback.on('timeupdate', updatePlayback);
+    playback.on('ended', finishPlayback);
+    onCleanup(() => {
+      playback.off('ready', restorePlayback);
+      playback.off('timeupdate', updatePlayback);
+      playback.off('ended', finishPlayback);
     });
-    player.value.player.on('ended', finishPlayback);
-  }
-  if (props.vid) {
-    console.debug('%cPlayer', consoleStyles, 'Video ID Changed:', props.vid);
-  }
-});
+  },
+  { flush: 'sync' },
+);
 
 const finishPlayback = () => {
   console.debug('%cPlayer', consoleStyles, 'Playback Finished');
