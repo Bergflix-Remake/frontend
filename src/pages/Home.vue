@@ -46,16 +46,20 @@ name: home
         <Poster v-if="series.isError" error />
       </ScrollableRow>
     </section>
+    <CollectionOrderEditor
+      v-if="strapi.token"
+      :key="strapi.token"
+      @order-changed="refreshCollections"
+    />
     <section
-      v-for="collection in collections.data"
-      :key="collection.id"
+      v-for="collection in collections"
+      :key="collection.documentId"
       class="px-10"
     >
       <ScrollableRow
         :title-image="api(collection.title_image?.url)"
         :title="collection.title"
       >
-        <Poster v-if="collections.isLoading" loading />
         <Poster
           v-for="movie in movieEntries(collection)"
           :key="movie.id"
@@ -84,9 +88,11 @@ name: home
               })
           "
         />
-        <Poster v-if="collections.isError" error />
       </ScrollableRow>
     </section>
+    <p v-if="collectionsError" class="px-10" role="status">
+      Die Sammlungen konnten nicht geladen werden.
+    </p>
   </div>
 </template>
 
@@ -94,7 +100,9 @@ name: home
 import Hero from '@organisms/Hero/Hero.vue';
 import ScrollableRow from '@molecules/ScrollableRow.vue';
 import Poster from '@molecules/Poster.vue';
-import { useStrapi } from '@/main';
+import CollectionOrderEditor from '@/components/CollectionOrderEditor.vue';
+import { strapi, useStrapi } from '@/util/api';
+import { useQuery, useQueryClient } from 'vue-query';
 import {
   Collection,
   CollectionEntry,
@@ -133,32 +141,56 @@ const series = useStrapi<Serie[]>([
   },
 ]);
 
-const collections = useStrapi<Collection[]>([
-  'collections',
-  {
-    populate: {
-      entries: {
-        on: {
-          'collection.video': {
-            populate: {
-              video: {
-                populate: { thumbnail: true, series: true },
-              },
+const collectionParams = {
+  sort: ['position:asc', 'id:asc'],
+  populate: {
+    entries: {
+      on: {
+        'collection.video': {
+          populate: {
+            video: {
+              populate: { thumbnail: true, series: true },
             },
           },
-          'collection.serie': {
-            populate: {
-              serie: {
-                populate: { thumbnail: true },
-              },
+        },
+        'collection.serie': {
+          populate: {
+            serie: {
+              populate: { thumbnail: true },
             },
           },
         },
       },
-      title_image: true,
     },
+    title_image: true,
   },
-]);
+};
+
+const queryClient = useQueryClient();
+const collectionsKey = ['home-collections'];
+const {
+  data: collections,
+  isError: collectionsError,
+  refetch: refetchCollections,
+} = useQuery(collectionsKey, async () => {
+  const collections: Collection[] = [];
+  let pageCount = 1;
+  for (let page = 1; page <= pageCount; page++) {
+    const response = await strapi.find<Collection>('collections', {
+      ...collectionParams,
+      pagination: { page },
+    });
+    collections.push(...response.data);
+    const pagination = response.meta.pagination;
+    if ('pageCount' in pagination) pageCount = pagination.pageCount;
+  }
+  return collections;
+});
+
+async function refreshCollections() {
+  await queryClient.cancelQueries(collectionsKey);
+  await refetchCollections.value();
+}
 
 const movieEntries = (collection: Collection): ComponentCollectionVideo[] =>
   (collection.entries || []).filter(

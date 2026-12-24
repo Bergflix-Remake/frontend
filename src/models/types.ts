@@ -195,11 +195,9 @@ export interface Imprint {
 }
 
 export interface PaginationMeta {
-  pagination: {
-    start: number;
-    limit: number;
-    total: number;
-  };
+  pagination:
+    | { start: number; limit: number; total: number }
+    | { page: number; pageSize: number; pageCount: number; total: number };
 }
 
 export interface StrapiCollectionResponse<T> {
