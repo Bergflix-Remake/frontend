@@ -49,7 +49,7 @@ const collectionHeadings = (page: Page) =>
   page
     .locator('.home-container')
     .getByRole('heading')
-    .filter({ hasNotText: /^(Filme|Serien)$/ });
+    .filter({ hasNotText: /^(Blockbuster|Serien)$/ });
 
 test('Home merges pages and displays the published order read-only', async ({
   page,
