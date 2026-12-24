@@ -35,10 +35,7 @@ meta:
             class="flex flex-col justify-center items-center"
           >
             <h2 class="text-2xl font-bold">Danke fürs Ansehen!</h2>
-            <p
-              v-if="series?.videos?.length && !isLastEpisode"
-              class="text-delorean-500 font-thin"
-            >
+            <p v-if="nextEpisode" class="text-delorean-500 font-thin">
               Die nächste Folge wird in ein paar Momenten abgespielt...
             </p>
             <p v-else class="text-delorean-500 font-thin">
@@ -85,17 +82,11 @@ meta:
         <Title :image="api(movie.data?.series?.title_image?.url)">
           {{ series.title }}
         </Title>
-        <div class="flex flex-col space-y-2 xl:max-h-96 overflow-y-auto">
-          <PlaylistEntry
-            v-for="video in series.videos || []"
-            :id="video.documentId"
-            :key="video.id"
-            :episode="video.episode || undefined"
-            :thumbnail="api(video.thumbnail?.url)"
-            :title="video.title"
-            :playing="video.id === movie.data?.id"
-          />
-        </div>
+        <SeriesPlaylist
+          :series="series"
+          :playing="movie.data"
+          list-class="space-y-2 xl:max-h-96 overflow-y-auto"
+        />
       </div>
     </div>
     <!-- Info -->
@@ -164,7 +155,7 @@ import Title from '@atoms/Title/Title.vue';
 import InfoRow from '@molecules/InfoRow/InfoRow.vue';
 import Subtitle from '@atoms/Subtitle/Subtitle.vue';
 import Contributor from '@molecules/Contributor.vue';
-import PlaylistEntry from '@molecules/PlaylistEntry.vue';
+import SeriesPlaylist from '@molecules/SeriesPlaylist.vue';
 import { useStrapi, useStrapiOne } from '@/main';
 import { Video } from '@/models/types';
 import { useRoute, useRouter } from 'vue-router';
@@ -174,13 +165,12 @@ import Player from '@molecules/Player.vue';
 import Button from '@/stories/atoms/Button.vue';
 import Poster from '@/stories/molecules/Poster.vue';
 import { api } from '@/util/paths';
+import { seasonOf } from '@/util/series';
 import Link from '@/stories/atoms/Link.vue';
 import { ExternalLinkIcon } from '@heroicons/vue/outline';
 
 const playbackFinished = ref(false);
 
-const consoleStyles =
-  'background-color: lime; color: white; padding: 2px 4px; border-radius: 4px; font-weight: bold; font-family: sans-serif; margin: 10px 0;';
 const route = useRoute();
 const router = useRouter();
 const routeId = computed(() => String(route.params.id));
@@ -227,9 +217,15 @@ const url = computed(() => {
   );
 });
 
-const isLastEpisode = computed(() => {
-  const videos = series.value?.videos || [];
-  return videos[videos.length - 1]?.id !== movie.data?.id;
+const nextEpisode = computed(() => {
+  const current = movie.data;
+  const episode = current?.episode;
+  if (!current || episode == null) return;
+
+  const season = seasonOf(current);
+  return series.value?.videos?.find(
+    (video) => seasonOf(video) === season && video.episode === episode + 1,
+  );
 });
 
 watch(
@@ -240,12 +236,6 @@ watch(
     }
   },
   { immediate: true },
-);
-
-console.debug(
-  '%c%s',
-  consoleStyles,
-  `Video ID: ${movie.data?.id} | Series: ${series.value?.title} | Episode: ${movie.data?.episode} | Last Episode: ${isLastEpisode.value}`,
 );
 
 const recommendations = useStrapi<Video[]>(
@@ -280,21 +270,17 @@ const recommendation = computed(
 const title = computed(() => movie.data?.title || '');
 const description = computed(() => movie.data?.description || '');
 
-watch(id, () => {
+watch(routeId, () => {
   playbackFinished.value = false;
 });
 
 const playNext = () => {
   playbackFinished.value = true;
-  const videos = series.value?.videos || [];
-  if (videos.length) {
-    const currentEpisode = movie.data?.episode;
-    const next = videos.find(
-      (video) => currentEpisode != null && video.episode === currentEpisode + 1,
-    );
-    if (next) {
-      router.push({ name: 'watch', params: { id: next.documentId } });
-    }
+  if (nextEpisode.value) {
+    router.push({
+      name: 'watch',
+      params: { id: nextEpisode.value.documentId },
+    });
   }
 };
 </script>
