@@ -1,8 +1,8 @@
 <template>
   <div class="watch-player w-full h-full relative">
-    <vue-plyr ref="player" :options="options">
+    <PlyrPlayer :key="vid" ref="player" :options="options">
       <div data-plyr-provider="youtube" :data-plyr-embed-id="vid" />
-    </vue-plyr>
+    </PlyrPlayer>
     <button
       v-if="skipAction"
       type="button"
@@ -17,8 +17,10 @@
   </div>
 </template>
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { ref, watch } from 'vue';
+import type Plyr from 'plyr';
 import { PlayIcon } from '@heroicons/vue/solid';
+import PlyrPlayer from '@/components/PlyrPlayer.vue';
 import { getWatchTime, setWatchTime, removeWatchTime } from '@/util/watchTime';
 
 const props = defineProps<{
@@ -32,13 +34,13 @@ const props = defineProps<{
 
 const emit = defineEmits(['finished']);
 const skipAction = ref<'intro' | 'outro' | null>(null);
-const player = ref();
-const options = { fullscreen: { container: '.watch-player' } };
+const player = ref<InstanceType<typeof PlyrPlayer>>();
+const options: Plyr.Options = { fullscreen: { container: '.watch-player' } };
 let finished = false;
 let introSkipped = false;
 
-const readSkipAction = () => {
-  const { currentTime, duration } = player.value.player;
+const readSkipAction = (playback: Plyr) => {
+  const { currentTime, duration } = playback;
   const { introStart, introEnd, outroStart } = props;
 
   if (
@@ -80,8 +82,8 @@ function finishPlayback() {
 }
 
 function skipSegment() {
-  const playback = player.value.player;
-  if (playback.seeking || !skipAction.value) return;
+  const playback = player.value?.player;
+  if (!playback || playback.seeking || !skipAction.value) return;
 
   if (skipAction.value === 'outro') {
     finishPlayback();
@@ -92,45 +94,52 @@ function skipSegment() {
   }
 }
 
-const updateSkipAction = () => {
-  const action = readSkipAction();
-  if (action !== 'intro') introSkipped = false;
-  skipAction.value = introSkipped ? null : action;
-};
+watch(
+  () => player.value?.player,
+  (playback, _, onCleanup) => {
+    skipAction.value = null;
+    introSkipped = false;
+    finished = false;
+    if (!playback) return;
 
-const updatePlayback = () => {
-  const playback = player.value.player;
-  if (!playback.ready || playback.seeking || finished) return;
+    let ready = false;
+    const updateSkipAction = () => {
+      const action = readSkipAction(playback);
+      if (action !== 'intro') introSkipped = false;
+      skipAction.value = introSkipped ? null : action;
+    };
 
-  updateSkipAction();
-  if (props.autoSkip && playback.playing && skipAction.value) {
-    skipSegment();
-  } else {
-    setWatchTime(props.pageId, playback.currentTime, playback.duration);
-  }
-};
+    const restorePlayback = () => {
+      const savedTime = getWatchTime(props.pageId)?.watchTime;
+      if (savedTime) playback.currentTime = savedTime;
+      ready = true;
+      updateSkipAction();
+    };
 
-const restorePlayback = () => {
-  const savedTime = getWatchTime(props.pageId)?.watchTime;
-  if (savedTime) player.value.player.currentTime = savedTime;
-  updateSkipAction();
-};
+    const updatePlayback = () => {
+      if (!ready || playback.seeking || finished) return;
 
-onMounted(() => {
-  const playback = player.value.player;
-  playback.on('ready', restorePlayback);
-  playback.on('seeked', updateSkipAction);
-  playback.on('timeupdate', updatePlayback);
-  playback.on('ended', finishPlayback);
-});
+      updateSkipAction();
+      if (props.autoSkip && playback.playing && skipAction.value) {
+        skipSegment();
+      } else {
+        setWatchTime(props.pageId, playback.currentTime, playback.duration);
+      }
+    };
 
-onBeforeUnmount(() => {
-  const playback = player.value.player;
-  playback.off('ready', restorePlayback);
-  playback.off('seeked', updateSkipAction);
-  playback.off('timeupdate', updatePlayback);
-  playback.off('ended', finishPlayback);
-});
+    playback.on('ready', restorePlayback);
+    playback.on('seeked', updateSkipAction);
+    playback.on('timeupdate', updatePlayback);
+    playback.on('ended', finishPlayback);
+    onCleanup(() => {
+      playback.off('ready', restorePlayback);
+      playback.off('seeked', updateSkipAction);
+      playback.off('timeupdate', updatePlayback);
+      playback.off('ended', finishPlayback);
+    });
+  },
+  { flush: 'sync' },
+);
 </script>
 
 <style scoped>

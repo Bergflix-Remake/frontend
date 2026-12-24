@@ -20,6 +20,7 @@ declare global {
   interface Window {
     testVideo: {
       playAt(seconds: number): void;
+      finish(): void;
       seeks: number[];
     };
   }
@@ -36,7 +37,7 @@ test.beforeEach(async ({ page }) => {
           seeks: number[] = [];
 
           constructor(
-            id: string,
+            element: HTMLElement,
             options: {
               events: {
                 onReady: (event: { target: unknown }) => void;
@@ -47,11 +48,9 @@ test.beforeEach(async ({ page }) => {
               };
             },
           ) {
-            document
-              .getElementById(id)
-              ?.replaceWith(
-                Object.assign(document.createElement('iframe'), { id }),
-              );
+            const iframe = document.createElement('iframe');
+            iframe.id = element.id;
+            element.replaceWith(iframe);
             const seek = (time: number, state: number) => {
               this.time = time;
               this.state = state;
@@ -66,6 +65,7 @@ test.beforeEach(async ({ page }) => {
             this.pauseVideo = () => seek(this.time, 2);
             window.testVideo = {
               playAt: (time) => seek(time, 1),
+              finish: () => seek(120, 0),
               seeks: this.seeks,
             };
             setTimeout(() => options.events.onReady({ target: this }), 0);
@@ -171,7 +171,9 @@ test('offers manual skipping by default and continues to the next episode', asyn
   await expect(page.locator('.plyr__control--overlaid')).toBeVisible();
   await expect(page.getByRole('button', { name: outro })).toHaveCount(0);
   await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.watchTimes)[10]))
+    .poll(() =>
+      page.evaluate(() => JSON.parse(localStorage.watchTimes || '{}')[10]),
+    )
     .toBeUndefined();
 });
 
@@ -221,7 +223,9 @@ test('bad timings leave playback alone and legacy outro still ends a movie', asy
   await page.evaluate(() => window.testVideo.playAt(108));
   await expect
     .poll(() =>
-      page.evaluate(() => JSON.parse(localStorage.watchTimes)[10].watchTime),
+      page.evaluate(
+        () => JSON.parse(localStorage.watchTimes || '{}')[10]?.watchTime,
+      ),
     )
     .toBe(108);
   await expect(page.getByRole('button', { name: intro })).toHaveCount(0);
@@ -235,4 +239,24 @@ test('bad timings leave playback alone and legacy outro still ends a movie', asy
   await page.locator('.plyr__control--overlaid').click();
   await page.getByRole('button', { name: outro }).click();
   await expect(page.getByText('Danke fürs Ansehen!')).toBeVisible();
+});
+
+test('natural playback end clears saved progress without skip markers', async ({
+  page,
+}) => {
+  await openVideo(page, 'unmarked');
+  await page.locator('.plyr__control--overlaid').click();
+  await page.evaluate(() => window.testVideo.playAt(40));
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => JSON.parse(localStorage.watchTimes || '{}')[10]?.watchTime,
+      ),
+    )
+    .toBe(40);
+  await page.evaluate(() => window.testVideo.finish());
+  await expect(page.getByText('Danke fürs Ansehen!')).toBeVisible();
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.watchTimes || '{}')[10]),
+  ).toBeUndefined();
 });
