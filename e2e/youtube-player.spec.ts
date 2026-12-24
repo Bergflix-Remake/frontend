@@ -68,6 +68,7 @@ test('uses the German YouTube controls and continues from the saved time', async
       contentType: 'text/html',
       body: `
         <button onclick="parent.postMessage({ state: 1, time: 61 }, '*')">Wiedergabe</button>
+        <button aria-pressed="false" onclick="this.setAttribute('aria-pressed', 'true')">Untertitel</button>
         <button onclick="parent.postMessage({ time: 67 }, '*')">Fortschritt</button>
         <button onclick="parent.postMessage({ state: 2, time: 69 }, '*')">Pause</button>
         <button onclick="parent.postMessage({ state: 0 }, '*')">Ende</button>
@@ -86,6 +87,9 @@ test('uses the German YouTube controls and continues from the saved time', async
   expect(src.searchParams.get('enablejsapi')).toBe('1');
 
   const player = iframe.contentFrame();
+  const captions = player.getByRole('button', { name: 'Untertitel' });
+  await captions.click();
+  await expect(captions).toHaveAttribute('aria-pressed', 'true');
   await player.getByRole('button', { name: 'Wiedergabe' }).click();
   await expect(
     page.getByRole('button', { name: 'Nächste Episode' }),

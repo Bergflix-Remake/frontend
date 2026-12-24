@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { finishVideo, mockYouTube, youtubeFrame } from './fixtures/youtube';
 
 function video(documentId: string, id: number, title: string, episode: number) {
   return {
@@ -51,6 +52,7 @@ test.beforeEach(async ({ page }) => {
     /https:\/\/(?:www\.youtube(?:-nocookie)?\.com|cdn\.bergflix\.de)\//,
     (route) => route.abort(),
   );
+  await mockYouTube(page);
   await page.route(/\/api\/(?:series|videos)(?:[/?]|$)/, async (route) => {
     const url = new URL(route.request().url());
     const [, , type, documentId] = url.pathname.split('/');
@@ -122,18 +124,18 @@ test('autoplays within the playing season and stops at its end', async ({
   await expect(page).toHaveURL(/\/watch\/season-one-first$/);
   const season = page.getByRole('combobox', { name: 'Staffel', exact: true });
   await season.selectOption({ label: 'Staffel 2' });
-  await page.locator('.plyr').dispatchEvent('ended');
+  await finishVideo(page);
   await expect(page).toHaveURL(/\/watch\/season-one-next$/);
   await expect(season.locator('option:checked')).toHaveText('Staffel 1');
   await expect(page.getByText('Spielt gerade...')).toBeVisible();
 
-  await page.locator('.plyr').dispatchEvent('ended');
+  await finishVideo(page);
   await expect(page.getByText('Danke fürs Ansehen!')).toBeVisible();
   await expect(page).toHaveURL(/\/watch\/season-one-next$/);
   await season.selectOption({ label: 'Staffel 2' });
   await page.getByText('Ein neuer Weg').click();
   await expect(page).toHaveURL(/\/watch\/season-two-first$/);
-  await expect(page.locator('.plyr')).toBeVisible();
+  await expect(youtubeFrame(page)).toBeVisible();
   await expect(page.getByText('Danke fürs Ansehen!')).toHaveCount(0);
 });
 
@@ -150,7 +152,7 @@ test('series without seasons keeps its playlist order and autoplay', async ({
   await expect(page).toHaveURL(/\/watch\/legacy-first$/);
   await expect(page.getByText('Spielt gerade...')).toBeVisible();
   await expect(season).toHaveCount(0);
-  await page.locator('.plyr').dispatchEvent('ended');
+  await finishVideo(page);
   await expect(page).toHaveURL(/\/watch\/legacy-next$/);
-  await expect(page.locator('.plyr')).toBeVisible();
+  await expect(youtubeFrame(page)).toBeVisible();
 });
