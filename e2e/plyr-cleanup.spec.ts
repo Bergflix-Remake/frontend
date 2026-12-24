@@ -25,20 +25,14 @@ for (const errorMessage of [
 
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === '/api/videos/plyr-cleanup') {
+      if (url.pathname === '/plyr-cleanup-fixture') {
         return route.fulfill({
-          json: {
-            data: {
-              id: 16,
-              documentId: 'plyr-cleanup',
-              title: 'Plyr cleanup fixture',
-              youtube_url: 'https://youtu.be/plyrFixture',
-            },
-          },
+          contentType: 'text/html',
+          body: `
+            <div id="fixture"></div>
+            <script type="module" src="/e2e/fixtures/plyr-cleanup.ts"></script>
+          `,
         });
-      }
-      if (url.pathname.startsWith('/api/')) {
-        return route.fulfill({ json: { data: [], meta: {} } });
       }
       if (url.hostname === 'noembed.com') {
         return route.fulfill({
@@ -105,12 +99,11 @@ for (const errorMessage of [
       });
     }, errorMessage);
 
-    await page.goto('/watch/plyr-cleanup');
+    await page.goto('/plyr-cleanup-fixture');
     await expect
       .poll(() => page.evaluate(() => !!window.plyrCleanupFixture))
       .toBe(true);
-    await page.getByRole('link', { name: 'Party', exact: true }).click();
-    await expect(page.locator('.plyr--html5')).toBeVisible();
+    await page.getByRole('button', { name: 'Player schließen' }).click();
     await expect(page.locator('.plyr--youtube')).toHaveCount(0);
     await page.evaluate(() => window.plyrCleanupFixture!.ready());
 

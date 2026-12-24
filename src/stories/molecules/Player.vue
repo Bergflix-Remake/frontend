@@ -1,12 +1,21 @@
 <template>
   <div class="w-full h-full relative">
-    <PlyrPlayer ref="player" :key="vid">
-      <div data-plyr-provider="youtube" :data-plyr-embed-id="vid" />
-    </PlyrPlayer>
+    <iframe
+      v-if="vid"
+      :key="embedUrl"
+      ref="iframe"
+      :src="embedUrl"
+      class="block w-full h-full border-0"
+      title="YouTube-Videoplayer"
+      allow="encrypted-media; picture-in-picture"
+      allowfullscreen
+      referrerpolicy="strict-origin-when-cross-origin"
+    />
     <button
       v-if="nextButton"
       class="absolute z-20 bottom-16 right-5 p-2 rounded-lg next-button"
-      @click="finishPlayback()"
+      type="button"
+      @click="finishPlayback"
     >
       Nächste Episode
       <PlayIcon class="w-5 h-5 inline" />
@@ -14,10 +23,10 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { PlayIcon } from '@heroicons/vue/solid';
-import PlyrPlayer from '@/components/PlyrPlayer.vue';
 import { getWatchTime, setWatchTime, removeWatchTime } from '@/util/watchTime';
+import { loadYouTubeApi } from '@/util/youtube';
 
 const props = defineProps<{
   vid: string;
@@ -27,54 +36,98 @@ const props = defineProps<{
 
 const emit = defineEmits(['finished']);
 const nextButton = ref(false);
-const player = ref<InstanceType<typeof PlyrPlayer>>();
-const consoleStyles =
-  'background-color: blue; color: white; padding: 2px 4px; border-radius: 4px; font-weight: bold; font-family: sans-serif; margin: 10px 0;';
+const iframe = ref<HTMLIFrameElement | null>(null);
+let playbackFinished = false;
+let disposePlayer: (() => void) | undefined;
 
-watch(
-  () => player.value?.player,
-  (playback, _, onCleanup) => {
-    nextButton.value = false;
-    if (!playback) return;
-
-    const restorePlayback = () => {
-      console.debug('%cPlayer', consoleStyles, 'Ready');
-      playback.currentTime = getWatchTime(props.pageId)?.watchTime || 0;
-    };
-    const updatePlayback = () => {
-      console.debug(
-        '%cPlayer',
-        consoleStyles,
-        'Time Update:',
-        Math.round((playback.currentTime + Number.EPSILON) * 100) / 100,
-        'Duration:',
-        playback.duration,
-        'Ended:',
-        playback.ended,
-      );
-      setWatchTime(props.pageId, playback.currentTime, playback.duration);
-      nextButton.value =
-        !!props.outroTime && playback.currentTime >= props.outroTime;
-    };
-
-    playback.on('ready', restorePlayback);
-    playback.on('timeupdate', updatePlayback);
-    playback.on('ended', finishPlayback);
-    onCleanup(() => {
-      playback.off('ready', restorePlayback);
-      playback.off('timeupdate', updatePlayback);
-      playback.off('ended', finishPlayback);
-    });
-  },
-  { flush: 'sync' },
-);
+const embedUrl = computed(() => {
+  // YouTube owns the subtitle toggle and only offers it when tracks exist.
+  const params = new URLSearchParams({
+    controls: '1',
+    hl: 'de',
+    playsinline: '1',
+    rel: '0',
+    enablejsapi: '1',
+    origin: window.location.origin,
+  });
+  const start = Math.floor(getWatchTime(props.pageId)?.watchTime || 0);
+  if (start > 0) params.set('start', String(start));
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(props.vid)}?${params}`;
+});
 
 const finishPlayback = () => {
-  console.debug('%cPlayer', consoleStyles, 'Playback Finished');
+  if (playbackFinished) return;
+  playbackFinished = true;
+  nextButton.value = false;
   removeWatchTime(props.pageId);
-  // Emit the finished event
   emit('finished');
 };
+
+// YouTube must destroy its player before Vue removes the iframe.
+watch(embedUrl, () => disposePlayer?.());
+onBeforeUnmount(() => disposePlayer?.());
+
+watch(
+  iframe,
+  (element, _, onCleanup) => {
+    nextButton.value = false;
+    if (!element) return;
+    playbackFinished = false;
+
+    const pageId = props.pageId;
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let destroy: (() => void) | undefined;
+    const dispose = () => {
+      if (!active) return;
+      active = false;
+      disposePlayer = undefined;
+      clearInterval(timer);
+      destroy?.();
+    };
+    disposePlayer = dispose;
+    onCleanup(dispose);
+
+    loadYouTubeApi()
+      .then(({ Player, PlayerState }) => {
+        if (!active) return;
+        const player = new Player(element, {
+          events: {
+            onStateChange: ({ target, data }) => {
+              if (!active || playbackFinished) return;
+              clearInterval(timer);
+              if (data === PlayerState.ENDED) {
+                finishPlayback();
+                return;
+              }
+
+              const saveProgress = () => {
+                if (playbackFinished) return;
+                const currentTime = target.getCurrentTime();
+                const duration = target.getDuration();
+                if (!(duration > 0) || !Number.isFinite(currentTime)) return;
+                setWatchTime(pageId, currentTime, duration);
+                nextButton.value =
+                  !!props.outroTime && currentTime >= props.outroTime;
+              };
+
+              if (data === PlayerState.PLAYING) {
+                saveProgress();
+                timer = setInterval(saveProgress, 1000);
+              } else if (data === PlayerState.PAUSED) {
+                saveProgress();
+              }
+            },
+          },
+        });
+        destroy = () => player.destroy();
+      })
+      .catch(() => {
+        // The iframe's native controls still work without the tracking API.
+      });
+  },
+  { flush: 'post' },
+);
 </script>
 
 <style scoped>
