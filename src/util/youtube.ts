@@ -1,6 +1,7 @@
-type YouTubePlayer = {
+export type YouTubePlayer = {
   getCurrentTime(): number;
   getDuration(): number;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
   destroy(): void;
 };
 
@@ -9,6 +10,7 @@ type YouTubeApi = {
     iframe: HTMLIFrameElement,
     options: {
       events: {
+        onReady: (event: { target: YouTubePlayer }) => void;
         onStateChange: (event: { target: YouTubePlayer; data: number }) => void;
       };
     },

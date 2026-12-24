@@ -12,20 +12,23 @@ meta:
     <div class="flex flex-col xl:flex-row xl:space-x-2">
       <!-- Player -->
       <div
-        class="bg-clean-dark-600 w-full aspect-video md:rounded-l-lg overflow-hidden ring-1 ring-delorean-800"
+        class="bg-clean-dark-600 w-full min-w-0 self-start md:rounded-l-lg overflow-hidden ring-1 ring-delorean-800"
         :class="{ 'md:rounded-lg': !series }"
       >
         <Player
           v-if="movie.isSuccess && !playbackFinished && !isExternal"
-          :key="url || ''"
+          :key="`${movie.data?.documentId}:${url}`"
           :vid="url || ''"
           :page-id="movie.data?.id || id"
-          :outro-time="movie.data?.outro_start || undefined"
+          :intro-start="movie.data?.intro_start"
+          :intro-end="movie.data?.intro_end"
+          :outro-start="movie.data?.outro_start"
+          :auto-skip="autoSkip"
           @finished="playNext()"
         />
         <div
           v-else
-          class="w-full h-full justify-center items-center flex bg-center bg-no-repeat bg-cover"
+          class="w-full aspect-video justify-center items-center flex bg-center bg-no-repeat bg-cover"
           style="
             background-image: url('https://cdn.bergflix.de/Background/1.png');
           "
@@ -89,6 +92,13 @@ meta:
         />
       </div>
     </div>
+    <label
+      v-if="url && !isExternal && !playbackFinished"
+      class="self-start inline-flex items-center gap-2 py-2"
+    >
+      <input v-model="autoSkip" type="checkbox" class="accent-primary-500" />
+      Intro und Abspann automatisch überspringen
+    </label>
     <!-- Info -->
     <div
       class="w-full p-10 bg-clean-dark-600 rounded-lg flex md:flex-row flex-col ring-1 ring-delorean-800"
@@ -170,6 +180,22 @@ import Link from '@/stories/atoms/Link.vue';
 import { ExternalLinkIcon } from '@heroicons/vue/outline';
 
 const playbackFinished = ref(false);
+const autoSkipKey = 'bergflix.autoSkip';
+const autoSkip = ref(false);
+
+try {
+  autoSkip.value = localStorage.getItem(autoSkipKey) === 'true';
+} catch {
+  // The setting can still be changed for the current page.
+}
+
+watch(autoSkip, (enabled) => {
+  try {
+    localStorage.setItem(autoSkipKey, String(enabled));
+  } catch {
+    // Keep using the in-memory setting if storage is unavailable.
+  }
+});
 
 const route = useRoute();
 const router = useRouter();

@@ -39,6 +39,7 @@ test('uses the German YouTube controls and continues from the saved time', async
           Player: class {
             constructor(iframe, { events }) {
               this.iframe = iframe;
+              this.time = Number(new URL(iframe.src).searchParams.get('start')) || 0;
               window.addEventListener('message', this.onMessage = (event) => {
                 if (event.source !== iframe.contentWindow) return;
                 this.time = event.data.time;
@@ -47,6 +48,7 @@ test('uses the German YouTube controls and continues from the saved time', async
                 }
               });
               iframe.dataset.apiReady = 'true';
+              queueMicrotask(() => events.onReady({ target: this }));
             }
             getCurrentTime() { return this.time; }
             getDuration() { return 100; }
@@ -92,7 +94,7 @@ test('uses the German YouTube controls and continues from the saved time', async
   await expect(captions).toHaveAttribute('aria-pressed', 'true');
   await player.getByRole('button', { name: 'Wiedergabe' }).click();
   await expect(
-    page.getByRole('button', { name: 'Nächste Episode' }),
+    page.getByRole('button', { name: 'Abspann überspringen' }),
   ).toBeVisible();
   const watchTime = () =>
     page.evaluate(
