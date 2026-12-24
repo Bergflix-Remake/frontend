@@ -1,92 +1,162 @@
 <template>
-  <div class="w-full h-full relative">
-    <vue-plyr ref="player" :key="vid">
+  <div class="watch-player w-full h-full relative">
+    <vue-plyr ref="player" :options="options">
       <div data-plyr-provider="youtube" :data-plyr-embed-id="vid" />
     </vue-plyr>
     <button
-      v-if="nextButton"
-      class="absolute z-20 bottom-16 right-5 p-2 rounded-lg next-button"
-      @click="finishPlayback()"
+      v-if="skipAction"
+      type="button"
+      class="absolute z-20 bottom-16 right-5 p-2 rounded-lg skip-button"
+      @click="skipSegment"
     >
-      Nächste Episode
-      <PlayIcon class="w-5 h-5 inline" />
+      {{
+        skipAction === 'intro' ? 'Intro überspringen' : 'Abspann überspringen'
+      }}
+      <PlayIcon class="w-5 h-5 inline" aria-hidden="true" />
     </button>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { PlayIcon } from '@heroicons/vue/solid';
 import { getWatchTime, setWatchTime, removeWatchTime } from '@/util/watchTime';
 
 const props = defineProps<{
   vid: string;
   pageId: number;
-  outroTime?: number;
+  introStart?: number | null;
+  introEnd?: number | null;
+  outroStart?: number | null;
+  autoSkip: boolean;
 }>();
 
 const emit = defineEmits(['finished']);
-const nextButton = ref(false);
+const skipAction = ref<'intro' | 'outro' | null>(null);
 const player = ref();
-const consoleStyles =
-  'background-color: blue; color: white; padding: 2px 4px; border-radius: 4px; font-weight: bold; font-family: sans-serif; margin: 10px 0;';
+const options = { fullscreen: { container: '.watch-player' } };
+let finished = false;
+let introSkipped = false;
 
-const watchTime = computed(() => getWatchTime(props.pageId));
+const readSkipAction = () => {
+  const { currentTime, duration } = player.value.player;
+  const { introStart, introEnd, outroStart } = props;
 
-watchEffect(() => {
-  if (player.value) {
-    player.value.player.on('ready', () => {
-      console.debug('%cPlayer', consoleStyles, 'Ready');
-      // Set the current time to the saved time
-      player.value.player.currentTime = watchTime.value?.watchTime || 0;
-    });
-    player.value.player.on('timeupdate', () => {
-      console.debug(
-        '%cPlayer',
-        consoleStyles,
-        'Time Update:',
-        Math.round((player.value.player.currentTime + Number.EPSILON) * 100) /
-          100,
-        'Duration:',
-        player.value.player.duration,
-        'Ended:',
-        player.value.player.ended,
-      );
-      setWatchTime(
-        props.pageId,
-        player.value.player.currentTime,
-        player.value.player.duration,
-      );
-      nextButton.value =
-        (props.outroTime &&
-          player.value.player.currentTime >= props.outroTime) ||
-        false;
-    });
-    player.value.player.on('ended', finishPlayback);
+  if (
+    finished ||
+    !Number.isFinite(currentTime) ||
+    !Number.isFinite(duration) ||
+    currentTime >= duration
+  ) {
+    return null;
   }
-  if (props.vid) {
-    console.debug('%cPlayer', consoleStyles, 'Video ID Changed:', props.vid);
+
+  const validOutro =
+    typeof outroStart === 'number' && outroStart > 0 && outroStart < duration;
+
+  if (validOutro && currentTime >= outroStart) return 'outro';
+
+  if (
+    typeof introStart === 'number' &&
+    typeof introEnd === 'number' &&
+    introStart >= 0 &&
+    introEnd > introStart &&
+    introEnd < duration &&
+    (!validOutro || introEnd <= outroStart) &&
+    currentTime >= introStart &&
+    currentTime < introEnd
+  ) {
+    return 'intro';
   }
+
+  return null;
+};
+
+function finishPlayback() {
+  if (finished) return;
+  finished = true;
+  skipAction.value = null;
+  removeWatchTime(props.pageId);
+  emit('finished');
+}
+
+function skipSegment() {
+  const playback = player.value.player;
+  if (playback.seeking || !skipAction.value) return;
+
+  if (skipAction.value === 'outro') {
+    finishPlayback();
+  } else if (props.introEnd != null) {
+    introSkipped = true;
+    skipAction.value = null;
+    playback.currentTime = props.introEnd;
+  }
+}
+
+const updateSkipAction = () => {
+  const action = readSkipAction();
+  if (action !== 'intro') introSkipped = false;
+  skipAction.value = introSkipped ? null : action;
+};
+
+const updatePlayback = () => {
+  const playback = player.value.player;
+  if (!playback.ready || playback.seeking || finished) return;
+
+  updateSkipAction();
+  if (props.autoSkip && playback.playing && skipAction.value) {
+    skipSegment();
+  } else {
+    setWatchTime(props.pageId, playback.currentTime, playback.duration);
+  }
+};
+
+const restorePlayback = () => {
+  const savedTime = getWatchTime(props.pageId)?.watchTime;
+  if (savedTime) player.value.player.currentTime = savedTime;
+  updateSkipAction();
+};
+
+onMounted(() => {
+  const playback = player.value.player;
+  playback.on('ready', restorePlayback);
+  playback.on('seeked', updateSkipAction);
+  playback.on('timeupdate', updatePlayback);
+  playback.on('ended', finishPlayback);
 });
 
-const finishPlayback = () => {
-  console.debug('%cPlayer', consoleStyles, 'Playback Finished');
-  removeWatchTime(props.pageId);
-  // Emit the finished event
-  emit('finished');
-};
+onBeforeUnmount(() => {
+  const playback = player.value.player;
+  playback.off('ready', restorePlayback);
+  playback.off('seeked', updateSkipAction);
+  playback.off('timeupdate', updatePlayback);
+  playback.off('ended', finishPlayback);
+});
 </script>
 
 <style scoped>
 @reference "@/index.css";
 
-/* .next-button fills up with color from left to right on hover */
-.next-button {
+.watch-player:fullscreen {
+  background: black;
+}
+
+.watch-player:fullscreen :deep(.plyr),
+.watch-player:fullscreen :deep(.plyr__video-wrapper) {
+  height: 100%;
+}
+
+.watch-player:fullscreen :deep(.plyr__video-wrapper) {
+  position: static;
+}
+
+/* .skip-button fills up with color from left to right on hover */
+.skip-button {
   @apply bg-linear-to-l from-primary-500 via-black to-black;
   background-size: 200% 100%;
   background-position: left bottom;
   transition: all 0.5s;
 }
-.next-button:hover {
+.skip-button:hover {
   background-position: right bottom;
 }
 </style>

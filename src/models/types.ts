@@ -84,6 +84,8 @@ export interface Video {
   original?: boolean | null;
   contributors?: ComponentCommonContributor[] | null;
   episode?: number | null;
+  intro_start?: number | null;
+  intro_end?: number | null;
   outro_start?: number | null;
   transcript?: string | null;
   description?: string | null;

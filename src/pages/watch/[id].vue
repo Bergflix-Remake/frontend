@@ -17,10 +17,13 @@ meta:
       >
         <Player
           v-if="movie.isSuccess && !playbackFinished && !isExternal"
-          :key="url || ''"
+          :key="`${movie.data?.documentId}:${url}`"
           :vid="url || ''"
           :page-id="movie.data?.id || id"
-          :outro-time="movie.data?.outro_start || undefined"
+          :intro-start="movie.data?.intro_start"
+          :intro-end="movie.data?.intro_end"
+          :outro-start="movie.data?.outro_start"
+          :auto-skip="autoSkip"
           @finished="playNext()"
         />
         <div
@@ -35,10 +38,7 @@ meta:
             class="flex flex-col justify-center items-center"
           >
             <h2 class="text-2xl font-bold">Danke fürs Ansehen!</h2>
-            <p
-              v-if="series?.videos?.length && !isLastEpisode"
-              class="text-delorean-500 font-thin"
-            >
+            <p v-if="nextEpisode" class="text-delorean-500 font-thin">
               Die nächste Folge wird in ein paar Momenten abgespielt...
             </p>
             <p v-else class="text-delorean-500 font-thin">
@@ -98,6 +98,13 @@ meta:
         </div>
       </div>
     </div>
+    <label
+      v-if="url && !isExternal && !playbackFinished"
+      class="self-start inline-flex items-center gap-2 py-2"
+    >
+      <input v-model="autoSkip" type="checkbox" class="accent-primary-500" />
+      Intro und Abspann automatisch überspringen
+    </label>
     <!-- Info -->
     <div
       class="w-full p-10 bg-clean-dark-600 rounded-lg flex md:flex-row flex-col ring-1 ring-delorean-800"
@@ -178,6 +185,22 @@ import Link from '@/stories/atoms/Link.vue';
 import { ExternalLinkIcon } from '@heroicons/vue/outline';
 
 const playbackFinished = ref(false);
+const autoSkipKey = 'bergflix.autoSkip';
+const autoSkip = ref(false);
+
+try {
+  autoSkip.value = localStorage.getItem(autoSkipKey) === 'true';
+} catch {
+  // The setting can still be changed for the current page.
+}
+
+watch(autoSkip, (enabled) => {
+  try {
+    localStorage.setItem(autoSkipKey, String(enabled));
+  } catch {
+    // Keep using the in-memory setting if storage is unavailable.
+  }
+});
 
 const consoleStyles =
   'background-color: lime; color: white; padding: 2px 4px; border-radius: 4px; font-weight: bold; font-family: sans-serif; margin: 10px 0;';
@@ -227,9 +250,10 @@ const url = computed(() => {
   );
 });
 
-const isLastEpisode = computed(() => {
-  const videos = series.value?.videos || [];
-  return videos[videos.length - 1]?.id !== movie.data?.id;
+const nextEpisode = computed(() => {
+  const episode = movie.data?.episode;
+  if (episode == null) return;
+  return series.value?.videos?.find((video) => video.episode === episode + 1);
 });
 
 watch(
@@ -245,7 +269,7 @@ watch(
 console.debug(
   '%c%s',
   consoleStyles,
-  `Video ID: ${movie.data?.id} | Series: ${series.value?.title} | Episode: ${movie.data?.episode} | Last Episode: ${isLastEpisode.value}`,
+  `Video ID: ${movie.data?.id} | Series: ${series.value?.title} | Episode: ${movie.data?.episode}`,
 );
 
 const recommendations = useStrapi<Video[]>(
@@ -280,21 +304,17 @@ const recommendation = computed(
 const title = computed(() => movie.data?.title || '');
 const description = computed(() => movie.data?.description || '');
 
-watch(id, () => {
+watch(routeId, () => {
   playbackFinished.value = false;
 });
 
 const playNext = () => {
   playbackFinished.value = true;
-  const videos = series.value?.videos || [];
-  if (videos.length) {
-    const currentEpisode = movie.data?.episode;
-    const next = videos.find(
-      (video) => currentEpisode != null && video.episode === currentEpisode + 1,
-    );
-    if (next) {
-      router.push({ name: 'watch', params: { id: next.documentId } });
-    }
+  if (nextEpisode.value) {
+    router.push({
+      name: 'watch',
+      params: { id: nextEpisode.value.documentId },
+    });
   }
 };
 </script>

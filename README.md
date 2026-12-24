@@ -49,6 +49,57 @@ Old `/watch/<numericId>` and `/details/<numericId>` links keep working: the page
 resolves the numeric id through the REST filter and replaces the URL with the
 canonical `documentId` route.
 
+#### Intro and outro skipping
+
+In Strapi 5, open **Content-Type Builder → Video** (`api::video.video`).
+Add these **Number → Float** fields to the Video collection type. Leave
+**Required**, **Unique** and **Private** off, and leave the default empty.
+Set the minimum to `0`. Keep the existing `outro_start` field and its type;
+only add it as a float if your installation does not already have it.
+
+- `intro_start`: intro start in seconds from the beginning of the embedded
+  YouTube video; `0` is valid.
+- `intro_end`: first second to play after skipping, strictly greater than
+  `intro_start` and before the end of the video.
+- `outro_start`: first second of the credits, greater than `0` and before
+  the end of the video. Only enter a value when all remaining footage can
+  be skipped. This ends playback and uses the existing next-episode or
+  end-screen behavior. When both segments are present, set
+  `intro_end <= outro_start`.
+
+If Video uses i18n, match the localization setting of `youtube_url` for new
+timing fields and leave the existing `outro_start` setting unchanged. Set the
+timings per Video document (per locale for localized fields), then publish the
+document. For example, a 120-second cut could
+return the following fields in the flattened `data` object from
+`GET /api/videos/<documentId>`:
+
+```json
+{
+  "intro_start": 3.5,
+  "intro_end": 24,
+  "outro_start": 112
+}
+```
+
+These are scalar fields: they need no `populate` or new endpoint. Keep the
+existing Video read permissions and verify that the fields appear on the
+published response with the same permissions the frontend uses.
+
+For rollout, deploy the optional schema fields without changing existing
+`outro_start` values. No bulk data migration is needed. Leave both intro
+fields empty on existing entries and backfill them against the matching cut
+as needed. Keep `outro_start` empty (or leave existing `0` values as-is) when
+there is no skippable outro. The frontend can ship first: absent, null, or
+invalid timings disable only the affected skip action; overlapping values
+disable the intro and preserve the valid outro. External videos do not get
+skip controls.
+
+Buttons are available inside a valid segment by default. The “Intro und
+Abspann automatisch überspringen” checkbox opts in to skipping during
+playback. The choice is stored per browser and site in `bergflix.autoSkip`;
+existing users start with it unchecked.
+
 *When starting the server, or reloading the page without cache, it will take a while to load. This is normal and expected. Loading times will be faster on the live production version.*
 
 🔨 Check, test and build the project before submitting a PR
