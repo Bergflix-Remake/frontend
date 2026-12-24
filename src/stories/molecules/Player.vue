@@ -1,27 +1,37 @@
 <template>
-  <div class="watch-player w-full h-full relative">
-    <PlyrPlayer :key="vid" ref="player" :options="options">
-      <div data-plyr-provider="youtube" :data-plyr-embed-id="vid" />
-    </PlyrPlayer>
-    <button
-      v-if="skipAction"
-      type="button"
-      class="absolute z-20 bottom-16 right-5 p-2 rounded-lg skip-button"
-      @click="skipSegment"
-    >
-      {{
-        skipAction === 'intro' ? 'Intro überspringen' : 'Abspann überspringen'
-      }}
-      <PlayIcon class="w-5 h-5 inline" aria-hidden="true" />
-    </button>
+  <div>
+    <div class="w-full aspect-video">
+      <iframe
+        v-if="vid"
+        :key="embedUrl"
+        ref="iframe"
+        :src="embedUrl"
+        class="block w-full h-full border-0"
+        title="YouTube-Videoplayer"
+        allow="encrypted-media; picture-in-picture"
+        allowfullscreen
+        referrerpolicy="strict-origin-when-cross-origin"
+      />
+    </div>
+    <div v-if="skipAction" class="px-3 py-2">
+      <button
+        class="rounded-lg bg-primary-500 px-3 py-2"
+        type="button"
+        @click="skipSegment"
+      >
+        {{
+          skipAction === 'intro' ? 'Intro überspringen' : 'Abspann überspringen'
+        }}
+        <PlayIcon class="w-5 h-5 inline" aria-hidden="true" />
+      </button>
+    </div>
   </div>
 </template>
 <script setup lang="ts">
-import { ref, watch } from 'vue';
-import type Plyr from 'plyr';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { PlayIcon } from '@heroicons/vue/solid';
-import PlyrPlayer from '@/components/PlyrPlayer.vue';
 import { getWatchTime, setWatchTime, removeWatchTime } from '@/util/watchTime';
+import { loadYouTubeApi, type YouTubePlayer } from '@/util/youtube';
 
 const props = defineProps<{
   vid: string;
@@ -34,28 +44,42 @@ const props = defineProps<{
 
 const emit = defineEmits(['finished']);
 const skipAction = ref<'intro' | 'outro' | null>(null);
-const player = ref<InstanceType<typeof PlyrPlayer>>();
-const options: Plyr.Options = { fullscreen: { container: '.watch-player' } };
-let finished = false;
+const iframe = ref<HTMLIFrameElement | null>(null);
+let playbackFinished = false;
 let introSkipped = false;
+let player: YouTubePlayer | undefined;
+let disposePlayer: (() => void) | undefined;
 
-const readSkipAction = (playback: Plyr) => {
-  const { currentTime, duration } = playback;
+const embedUrl = computed(() => {
+  // YouTube owns the subtitle toggle and only offers it when tracks exist.
+  const params = new URLSearchParams({
+    controls: '1',
+    hl: 'de',
+    playsinline: '1',
+    rel: '0',
+    enablejsapi: '1',
+    origin: window.location.origin,
+  });
+  const start = Math.floor(getWatchTime(props.pageId)?.watchTime || 0);
+  if (start > 0) params.set('start', String(start));
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(props.vid)}?${params}`;
+});
+
+const finishPlayback = () => {
+  if (playbackFinished) return;
+  playbackFinished = true;
+  skipAction.value = null;
+  removeWatchTime(props.pageId);
+  emit('finished');
+};
+
+function readSkipAction(time: number, duration: number) {
   const { introStart, introEnd, outroStart } = props;
-
-  if (
-    finished ||
-    !Number.isFinite(currentTime) ||
-    !Number.isFinite(duration) ||
-    currentTime >= duration
-  ) {
-    return null;
-  }
+  if (!Number.isFinite(time) || time < 0 || time >= duration) return null;
 
   const validOutro =
     typeof outroStart === 'number' && outroStart > 0 && outroStart < duration;
-
-  if (validOutro && currentTime >= outroStart) return 'outro';
+  if (validOutro && time >= outroStart) return 'outro';
 
   if (
     typeof introStart === 'number' &&
@@ -64,108 +88,122 @@ const readSkipAction = (playback: Plyr) => {
     introEnd > introStart &&
     introEnd < duration &&
     (!validOutro || introEnd <= outroStart) &&
-    currentTime >= introStart &&
-    currentTime < introEnd
+    time >= introStart &&
+    time < introEnd
   ) {
     return 'intro';
   }
-
   return null;
-};
-
-function finishPlayback() {
-  if (finished) return;
-  finished = true;
-  skipAction.value = null;
-  removeWatchTime(props.pageId);
-  emit('finished');
 }
 
 function skipSegment() {
-  const playback = player.value?.player;
-  if (!playback || playback.seeking || !skipAction.value) return;
+  if (!player || playbackFinished || !skipAction.value) return;
 
-  if (skipAction.value === 'outro') {
+  // The iframe may have advanced since the button was shown.
+  const action = readSkipAction(player.getCurrentTime(), player.getDuration());
+  if (action !== skipAction.value) return;
+  if (action === 'outro') {
     finishPlayback();
   } else if (props.introEnd != null) {
     introSkipped = true;
     skipAction.value = null;
-    playback.currentTime = props.introEnd;
+    player.seekTo(props.introEnd, true);
   }
 }
 
+// YouTube must destroy its player before Vue removes the iframe.
+watch(embedUrl, () => disposePlayer?.());
+onBeforeUnmount(() => disposePlayer?.());
+
 watch(
-  () => player.value?.player,
-  (playback, _, onCleanup) => {
+  iframe,
+  (element, _, onCleanup) => {
     skipAction.value = null;
+    if (!element) return;
+    playbackFinished = false;
     introSkipped = false;
-    finished = false;
-    if (!playback) return;
 
-    let ready = false;
-    const updateSkipAction = () => {
-      const action = readSkipAction(playback);
-      if (action !== 'intro') introSkipped = false;
-      skipAction.value = introSkipped ? null : action;
+    const pageId = props.pageId;
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const dispose = () => {
+      if (!active) return;
+      active = false;
+      disposePlayer = undefined;
+      clearInterval(timer);
+      const currentPlayer = player;
+      player = undefined;
+      currentPlayer?.destroy();
     };
+    disposePlayer = dispose;
+    onCleanup(dispose);
 
-    const restorePlayback = () => {
-      const savedTime = getWatchTime(props.pageId)?.watchTime;
-      if (savedTime) playback.currentTime = savedTime;
-      ready = true;
-      updateSkipAction();
-    };
+    loadYouTubeApi()
+      .then(({ Player, PlayerState }) => {
+        if (!active) return;
+        let state: number | undefined;
+        let savedTime: number | undefined;
 
-    const updatePlayback = () => {
-      if (!ready || playback.seeking || finished) return;
+        const syncPlayback = (target: YouTubePlayer) => {
+          if (!active || playbackFinished) return;
+          const time = target.getCurrentTime();
+          const duration = target.getDuration();
+          if (
+            !Number.isFinite(time) ||
+            !Number.isFinite(duration) ||
+            duration <= 0
+          )
+            return;
 
-      updateSkipAction();
-      if (props.autoSkip && playback.playing && skipAction.value) {
-        skipSegment();
-      } else {
-        setWatchTime(props.pageId, playback.currentTime, playback.duration);
-      }
-    };
+          const action = readSkipAction(time, duration);
+          if (action !== 'intro') introSkipped = false;
+          skipAction.value = introSkipped ? null : action;
 
-    playback.on('ready', restorePlayback);
-    playback.on('seeked', updateSkipAction);
-    playback.on('timeupdate', updatePlayback);
-    playback.on('ended', finishPlayback);
-    onCleanup(() => {
-      playback.off('ready', restorePlayback);
-      playback.off('seeked', updateSkipAction);
-      playback.off('timeupdate', updatePlayback);
-      playback.off('ended', finishPlayback);
-    });
+          if (
+            state === PlayerState.PLAYING &&
+            props.autoSkip &&
+            skipAction.value
+          ) {
+            skipSegment();
+            return;
+          }
+
+          if (
+            !introSkipped &&
+            time >= 0 &&
+            time < duration &&
+            time !== savedTime &&
+            (state === PlayerState.PLAYING || state === PlayerState.PAUSED)
+          ) {
+            setWatchTime(pageId, time, duration);
+            savedTime = time;
+          }
+        };
+
+        player = new Player(element, {
+          events: {
+            onReady: ({ target }) => {
+              if (!active || playbackFinished) return;
+              syncPlayback(target);
+              timer = setInterval(() => syncPlayback(target), 1000);
+            },
+            onStateChange: ({ target, data }) => {
+              if (!active || playbackFinished) return;
+              state = data;
+              if (data === PlayerState.ENDED) {
+                clearInterval(timer);
+                finishPlayback();
+              } else {
+                syncPlayback(target);
+              }
+            },
+          },
+        });
+      })
+      .catch(() => {
+        // The iframe's native controls still work without the tracking API.
+      });
   },
-  { flush: 'sync' },
+  { flush: 'post' },
 );
 </script>
-
-<style scoped>
-@reference "@/index.css";
-
-.watch-player:fullscreen {
-  background: black;
-}
-
-.watch-player:fullscreen :deep(.plyr),
-.watch-player:fullscreen :deep(.plyr__video-wrapper) {
-  height: 100%;
-}
-
-.watch-player:fullscreen :deep(.plyr__video-wrapper) {
-  position: static;
-}
-
-/* .skip-button fills up with color from left to right on hover */
-.skip-button {
-  @apply bg-linear-to-l from-primary-500 via-black to-black;
-  background-size: 200% 100%;
-  background-position: left bottom;
-  transition: all 0.5s;
-}
-.skip-button:hover {
-  background-position: right bottom;
-}
-</style>

@@ -49,6 +49,25 @@ Old `/watch/<numericId>` and `/details/<numericId>` links keep working: the page
 resolves the numeric id through the REST filter and replaces the URL with the
 canonical `documentId` route.
 
+For the Home collection order, see
+[Reihenfolge der Sammlungen](docs/collection-order.md).
+
+#### Series seasons
+
+Add an optional integer field `season` (minimum `1`, no default) to the Strapi
+`Video` content type. Both `/api/series` and `/api/videos` must expose it on
+published videos, including videos populated through `series.videos`. The
+frontend uses the existing `Video.series` / `Serie.videos` relations; no new
+content type or API endpoint is required.
+
+Existing data needs no migration to keep working. To enable the selector for
+a series, set `season` on its videos using the actual season numbers and
+republish the changed videos. Keep the existing document IDs and series links.
+Use consecutive `episode` numbers within each season for autoplay; numbers can
+restart in each season. During a partial backfill, unassigned videos remain
+available under **Ohne Staffel**. The selector appears when there is more than
+one group, and autoplay stays in the season of the currently playing video.
+
 #### Intro and outro skipping
 
 In Strapi 5, open **Content-Type Builder → Video** (`api::video.video`).
@@ -95,10 +114,12 @@ invalid timings disable only the affected skip action; overlapping values
 disable the intro and preserve the valid outro. External videos do not get
 skip controls.
 
-Buttons are available inside a valid segment by default. The “Intro und
-Abspann automatisch überspringen” checkbox opts in to skipping during
-playback. The choice is stored per browser and site in `bergflix.autoSkip`;
-existing users start with it unchecked.
+During a valid segment, the manual button appears below the native YouTube
+player, outside its fullscreen view. The “Intro und Abspann automatisch
+überspringen” checkbox opts in to skipping during playback. The choice is
+stored per browser and site in `bergflix.autoSkip`; existing users start with
+it unchecked. Skipping the outro advances to the next episode in the current
+season when one is available.
 
 *When starting the server, or reloading the page without cache, it will take a while to load. This is normal and expected. Loading times will be faster on the live production version.*
 

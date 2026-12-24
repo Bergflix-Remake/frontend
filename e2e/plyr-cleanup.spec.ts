@@ -8,7 +8,6 @@ declare global {
       ready: () => void;
       destroyAttempts: number;
       destroyedEvents: number;
-      seekAttempts: number;
     };
   }
 }
@@ -26,20 +25,14 @@ for (const errorMessage of [
 
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === '/api/videos/plyr-cleanup') {
+      if (url.pathname === '/plyr-cleanup-fixture') {
         return route.fulfill({
-          json: {
-            data: {
-              id: 16,
-              documentId: 'plyr-cleanup',
-              title: 'Plyr cleanup fixture',
-              youtube_url: 'https://youtu.be/plyrFixture',
-            },
-          },
+          contentType: 'text/html',
+          body: `
+            <div id="fixture"></div>
+            <script type="module" src="/e2e/fixtures/plyr-cleanup.ts"></script>
+          `,
         });
-      }
-      if (url.pathname.startsWith('/api/')) {
-        return route.fulfill({ json: { data: [], meta: {} } });
       }
       if (url.hostname === 'noembed.com') {
         return route.fulfill({
@@ -76,7 +69,6 @@ for (const errorMessage of [
                 ready: () => events.onReady({ target: this }),
                 destroyAttempts: 0,
                 destroyedEvents: 0,
-                seekAttempts: 0,
               };
               window.plyrCleanupFixture = fixture;
               host?.addEventListener(
@@ -88,7 +80,6 @@ for (const errorMessage of [
                 if (!iframe.isConnected) throw new Error(destroyError);
                 iframe.remove();
               };
-              this.seekTo = () => fixture.seekAttempts++;
             }
 
             destroy: () => void;
@@ -101,22 +92,18 @@ for (const errorMessage of [
             unMute = () => {};
             setVolume = () => {};
             setPlaybackRate = () => {};
-            seekTo: () => void;
+            seekTo = () => {};
             stopVideo = () => {};
           },
         },
       });
     }, errorMessage);
 
-    await page.goto('/watch/plyr-cleanup');
+    await page.goto('/plyr-cleanup-fixture');
     await expect
       .poll(() => page.evaluate(() => !!window.plyrCleanupFixture))
       .toBe(true);
-    await page.evaluate(() => {
-      localStorage.watchTimes = JSON.stringify({ 16: { watchTime: 25 } });
-    });
-    await page.getByRole('link', { name: 'Party', exact: true }).click();
-    await expect(page.locator('.plyr--html5')).toBeVisible();
+    await page.getByRole('button', { name: 'Player schließen' }).click();
     await expect(page.locator('.plyr--youtube')).toHaveCount(0);
     await page.evaluate(() => window.plyrCleanupFixture!.ready());
 
@@ -125,9 +112,6 @@ for (const errorMessage of [
         page.evaluate(() => window.plyrCleanupFixture!.destroyAttempts),
       )
       .toBe(1);
-    expect(
-      await page.evaluate(() => window.plyrCleanupFixture!.seekAttempts),
-    ).toBe(0);
     if (errorMessage === detachedError) {
       await expect
         .poll(() =>

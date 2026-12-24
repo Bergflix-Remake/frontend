@@ -12,7 +12,7 @@ meta:
     <div class="flex flex-col xl:flex-row xl:space-x-2">
       <!-- Player -->
       <div
-        class="bg-clean-dark-600 w-full aspect-video md:rounded-l-lg overflow-hidden ring-1 ring-delorean-800"
+        class="bg-clean-dark-600 w-full min-w-0 self-start md:rounded-l-lg overflow-hidden ring-1 ring-delorean-800"
         :class="{ 'md:rounded-lg': !series }"
       >
         <Player
@@ -28,7 +28,7 @@ meta:
         />
         <div
           v-else
-          class="w-full h-full justify-center items-center flex bg-center bg-no-repeat bg-cover"
+          class="w-full aspect-video justify-center items-center flex bg-center bg-no-repeat bg-cover"
           style="
             background-image: url('https://cdn.bergflix.de/Background/1.png');
           "
@@ -85,17 +85,11 @@ meta:
         <Title :image="api(movie.data?.series?.title_image?.url)">
           {{ series.title }}
         </Title>
-        <div class="flex flex-col space-y-2 xl:max-h-96 overflow-y-auto">
-          <PlaylistEntry
-            v-for="video in series.videos || []"
-            :id="video.documentId"
-            :key="video.id"
-            :episode="video.episode || undefined"
-            :thumbnail="api(video.thumbnail?.url)"
-            :title="video.title"
-            :playing="video.id === movie.data?.id"
-          />
-        </div>
+        <SeriesPlaylist
+          :series="series"
+          :playing="movie.data"
+          list-class="space-y-2 xl:max-h-96 overflow-y-auto"
+        />
       </div>
     </div>
     <label
@@ -171,7 +165,7 @@ import Title from '@atoms/Title/Title.vue';
 import InfoRow from '@molecules/InfoRow/InfoRow.vue';
 import Subtitle from '@atoms/Subtitle/Subtitle.vue';
 import Contributor from '@molecules/Contributor.vue';
-import PlaylistEntry from '@molecules/PlaylistEntry.vue';
+import SeriesPlaylist from '@molecules/SeriesPlaylist.vue';
 import { useStrapi, useStrapiOne } from '@/main';
 import { Video } from '@/models/types';
 import { useRoute, useRouter } from 'vue-router';
@@ -181,6 +175,7 @@ import Player from '@molecules/Player.vue';
 import Button from '@/stories/atoms/Button.vue';
 import Poster from '@/stories/molecules/Poster.vue';
 import { api } from '@/util/paths';
+import { seasonOf } from '@/util/series';
 import Link from '@/stories/atoms/Link.vue';
 import { ExternalLinkIcon } from '@heroicons/vue/outline';
 
@@ -202,8 +197,6 @@ watch(autoSkip, (enabled) => {
   }
 });
 
-const consoleStyles =
-  'background-color: lime; color: white; padding: 2px 4px; border-radius: 4px; font-weight: bold; font-family: sans-serif; margin: 10px 0;';
 const route = useRoute();
 const router = useRouter();
 const routeId = computed(() => String(route.params.id));
@@ -251,9 +244,14 @@ const url = computed(() => {
 });
 
 const nextEpisode = computed(() => {
-  const episode = movie.data?.episode;
-  if (episode == null) return;
-  return series.value?.videos?.find((video) => video.episode === episode + 1);
+  const current = movie.data;
+  const episode = current?.episode;
+  if (!current || episode == null) return;
+
+  const season = seasonOf(current);
+  return series.value?.videos?.find(
+    (video) => seasonOf(video) === season && video.episode === episode + 1,
+  );
 });
 
 watch(
@@ -264,12 +262,6 @@ watch(
     }
   },
   { immediate: true },
-);
-
-console.debug(
-  '%c%s',
-  consoleStyles,
-  `Video ID: ${movie.data?.id} | Series: ${series.value?.title} | Episode: ${movie.data?.episode}`,
 );
 
 const recommendations = useStrapi<Video[]>(
