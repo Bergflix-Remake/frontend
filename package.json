@@ -41,11 +41,11 @@
     "vue-query": "^1.26.0",
     "vue-router": "^5.0.2",
     "vue-tsc": "^3.2.4",
-    "vue3-lazyload": "^0.3.8",
+    "vue3-lazyload": "^0.4.2",
     "vuex": "^4.1.0",
     "typescript-eslint": "^8.55.0",
     "eslint-plugin-vue": "^10.6.2",
-    "globals": "^16.5.0",
+    "globals": "^17.15.1",
     "@playwright/test": "^1.56.1",
     "eslint-plugin-prettier": "^5.5.7"
   },
