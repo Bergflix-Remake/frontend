@@ -51,8 +51,8 @@ Old `/watch/<numericId>` and `/details/<numericId>` links keep working: the page
 resolves the numeric id through the REST filter and replaces the URL with the
 canonical `documentId` route.
 
-For the Home collection order and editor permissions, see
-[Collection order in Strapi](docs/collection-order.md).
+For the Home collection order, see
+[Reihenfolge der Sammlungen](docs/collection-order.md).
 
 *When starting the server, or reloading the page without cache, it will take a while to load. This is normal and expected. Loading times will be faster on the live production version.*
 

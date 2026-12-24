@@ -138,6 +138,7 @@ export interface Collection {
   id: number;
   documentId: string;
   title: string;
+  position?: number | null;
   title_image?: Media | null;
   entries?: CollectionEntry[] | null;
   locale?: string;

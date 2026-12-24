@@ -46,11 +46,6 @@ name: home
         <Poster v-if="series.isError" error />
       </ScrollableRow>
     </section>
-    <CollectionOrderEditor
-      v-if="strapi.token"
-      :key="strapi.token"
-      @order-changed="refreshCollections"
-    />
     <section
       v-for="collection in collections"
       :key="collection.documentId"
@@ -100,15 +95,15 @@ name: home
 import Hero from '@organisms/Hero/Hero.vue';
 import ScrollableRow from '@molecules/ScrollableRow.vue';
 import Poster from '@molecules/Poster.vue';
-import CollectionOrderEditor from '@/components/CollectionOrderEditor.vue';
 import { strapi, useStrapi } from '@/util/api';
-import { useQuery, useQueryClient } from 'vue-query';
+import { useQuery } from 'vue-query';
 import {
   Collection,
   CollectionEntry,
   ComponentCollectionSerie,
   ComponentCollectionVideo,
   Serie,
+  StrapiCollectionResponse,
   Video,
 } from '@/models/types';
 import { api } from '@/util/paths';
@@ -142,7 +137,7 @@ const series = useStrapi<Serie[]>([
 ]);
 
 const collectionParams = {
-  sort: ['position:asc', 'id:asc'],
+  status: 'published',
   populate: {
     entries: {
       on: {
@@ -166,31 +161,32 @@ const collectionParams = {
   },
 };
 
-const queryClient = useQueryClient();
-const collectionsKey = ['home-collections'];
-const {
-  data: collections,
-  isError: collectionsError,
-  refetch: refetchCollections,
-} = useQuery(collectionsKey, async () => {
-  const collections: Collection[] = [];
-  let pageCount = 1;
-  for (let page = 1; page <= pageCount; page++) {
-    const response = await strapi.find<Collection>('collections', {
-      ...collectionParams,
-      pagination: { page },
-    });
-    collections.push(...response.data);
-    const pagination = response.meta.pagination;
-    if ('pageCount' in pagination) pageCount = pagination.pageCount;
-  }
-  return collections;
-});
+const { data: collections, isError: collectionsError } = useQuery(
+  ['home-collections'],
+  async () => {
+    const collections: Collection[] = [];
+    let pageCount = 1;
+    for (let page = 1; page <= pageCount; page++) {
+      const { data, meta } = await strapi.request<
+        StrapiCollectionResponse<Collection>
+      >('GET', '/collections', {
+        auth: false,
+        params: { ...collectionParams, pagination: { page } },
+      });
+      collections.push(...data);
+      if ('pageCount' in meta.pagination) pageCount = meta.pagination.pageCount;
+    }
 
-async function refreshCollections() {
-  await queryClient.cancelQueries(collectionsKey);
-  await refetchCollections.value();
-}
+    // Older Strapi schemas do not return position. Keep their existing order.
+    if (collections.every(({ position }) => position == null))
+      return collections;
+
+    return collections.sort(
+      (a, b) =>
+        (a.position ?? Infinity) - (b.position ?? Infinity) || a.id - b.id,
+    );
+  },
+);
 
 const movieEntries = (collection: Collection): ComponentCollectionVideo[] =>
   (collection.entries || []).filter(
