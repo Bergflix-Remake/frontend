@@ -5,7 +5,7 @@ name: home
   <Hero />
   <div class="home-container flex flex-col w-full h-full">
     <section class="px-10">
-      <ScrollableRow title="Filme">
+      <ScrollableRow title="Blockbuster">
         <Poster v-if="videos.isLoading" loading />
         <Poster
           v-for="movie in videos.data"
