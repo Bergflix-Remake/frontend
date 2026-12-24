@@ -5,7 +5,7 @@ const password = process.env.E2E_PASSWORD || 'TestPassword123!';
 
 test('home shows movies, series and collections', async ({ page }) => {
   await page.goto('/home');
-  await expect(page.getByText('Filme', { exact: true })).toBeVisible();
+  await expect(page.getByText('Blockbuster', { exact: true })).toBeVisible();
   await expect(page.getByText('Serien', { exact: true })).toBeVisible();
   await page.locator('.home-container').scrollIntoViewIfNeeded();
   const poster = page.locator('.home-container img').first();

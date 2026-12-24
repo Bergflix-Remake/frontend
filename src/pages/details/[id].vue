@@ -9,7 +9,7 @@ import { Serie } from '@/models/types';
 import Info from '@/stories/molecules/Info/Info.vue';
 import { computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import PlaylistEntry from '@/stories/molecules/PlaylistEntry.vue';
+import SeriesPlaylist from '@/stories/molecules/SeriesPlaylist.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -76,17 +76,10 @@ watch(
       <div
         class="absolute left-1/2 transform -translate-x-1/2 w-full lg:top-1/3 h-1/4 overflow-x-visible"
       >
-        <div class="flex flex-col space-y-4 w-full overflow-x-visible">
-          <PlaylistEntry
-            v-for="video in series.data?.videos || []"
-            :id="video.documentId"
-            :key="video.id"
-            :thumbnail="api(video.thumbnail?.url)"
-            :title="video.title"
-            :episode="video.episode || undefined"
-            class="snap-start"
-          />
-        </div>
+        <SeriesPlaylist
+          :series="series.data"
+          list-class="space-y-4 w-full overflow-x-visible"
+        />
       </div>
     </div>
     <div

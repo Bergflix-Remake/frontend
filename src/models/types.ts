@@ -84,6 +84,7 @@ export interface Video {
   original?: boolean | null;
   contributors?: ComponentCommonContributor[] | null;
   episode?: number | null;
+  season?: number | null;
   outro_start?: number | null;
   transcript?: string | null;
   description?: string | null;
@@ -138,6 +139,7 @@ export interface Collection {
   id: number;
   documentId: string;
   title: string;
+  position?: number | null;
   title_image?: Media | null;
   entries?: CollectionEntry[] | null;
   locale?: string;
@@ -195,11 +197,9 @@ export interface Imprint {
 }
 
 export interface PaginationMeta {
-  pagination: {
-    start: number;
-    limit: number;
-    total: number;
-  };
+  pagination:
+    | { start: number; limit: number; total: number }
+    | { page: number; pageSize: number; pageCount: number; total: number };
 }
 
 export interface StrapiCollectionResponse<T> {
