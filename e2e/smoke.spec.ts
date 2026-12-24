@@ -38,14 +38,9 @@ test('watch resolves an old numeric id, canonicalises and mounts playback', asyn
   await page.goto('/watch/16');
   await expect(page).toHaveURL(/\/watch\/[a-z0-9]{20,}$/);
   await expect(page.getByText('Die Bombe ist scharf!').first()).toBeVisible();
-  const iframe = page.locator('iframe').first();
+  const iframe = page.locator('iframe[src*="youtube-nocookie.com/embed/"]');
   await expect(iframe).toBeVisible({ timeout: 30_000 });
-  await expect(iframe).toHaveAttribute('src', /youtube.*G4dkLMj6GRQ/);
-  const player = page.locator('.plyr').first();
-  await expect(player).toBeVisible();
-  const playButton = page.locator('.plyr__control--overlaid');
-  if (await playButton.count()) await playButton.click({ force: true });
-  await expect(player).not.toHaveClass(/plyr--paused/, { timeout: 30_000 });
+  await expect(iframe).toHaveAttribute('src', /youtube.*G4dkLMj6GRQ.*controls=1/);
 });
 
 test('search page queries the Meilisearch video index', async ({ page }) => {

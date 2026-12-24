@@ -1,12 +1,21 @@
 <template>
   <div class="w-full h-full relative">
-    <vue-plyr ref="player" :key="vid">
-      <div data-plyr-provider="youtube" :data-plyr-embed-id="vid" />
-    </vue-plyr>
+    <iframe
+      v-if="vid"
+      :key="embedUrl"
+      ref="iframe"
+      :src="embedUrl"
+      class="block w-full h-full border-0"
+      title="YouTube-Videoplayer"
+      allow="encrypted-media; picture-in-picture"
+      allowfullscreen
+      referrerpolicy="strict-origin-when-cross-origin"
+    />
     <button
       v-if="nextButton"
       class="absolute z-20 bottom-16 right-5 p-2 rounded-lg next-button"
-      @click="finishPlayback()"
+      type="button"
+      @click="finishPlayback"
     >
       Nächste Episode
       <PlayIcon class="w-5 h-5 inline" />
@@ -14,9 +23,10 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { PlayIcon } from '@heroicons/vue/solid';
 import { getWatchTime, setWatchTime, removeWatchTime } from '@/util/watchTime';
+import { loadYouTubeApi } from '@/util/youtube';
 
 const props = defineProps<{
   vid: string;
@@ -26,54 +36,84 @@ const props = defineProps<{
 
 const emit = defineEmits(['finished']);
 const nextButton = ref(false);
-const player = ref();
-const consoleStyles =
-  'background-color: blue; color: white; padding: 2px 4px; border-radius: 4px; font-weight: bold; font-family: sans-serif; margin: 10px 0;';
+const iframe = ref<HTMLIFrameElement | null>(null);
 
-const watchTime = computed(() => getWatchTime(props.pageId));
-
-watchEffect(() => {
-  if (player.value) {
-    player.value.player.on('ready', () => {
-      console.debug('%cPlayer', consoleStyles, 'Ready');
-      // Set the current time to the saved time
-      player.value.player.currentTime = watchTime.value?.watchTime || 0;
-    });
-    player.value.player.on('timeupdate', () => {
-      console.debug(
-        '%cPlayer',
-        consoleStyles,
-        'Time Update:',
-        Math.round((player.value.player.currentTime + Number.EPSILON) * 100) /
-          100,
-        'Duration:',
-        player.value.player.duration,
-        'Ended:',
-        player.value.player.ended,
-      );
-      setWatchTime(
-        props.pageId,
-        player.value.player.currentTime,
-        player.value.player.duration,
-      );
-      nextButton.value =
-        (props.outroTime &&
-          player.value.player.currentTime >= props.outroTime) ||
-        false;
-    });
-    player.value.player.on('ended', finishPlayback);
-  }
-  if (props.vid) {
-    console.debug('%cPlayer', consoleStyles, 'Video ID Changed:', props.vid);
-  }
+const embedUrl = computed(() => {
+  // YouTube owns the subtitle toggle and only offers it when tracks exist.
+  const params = new URLSearchParams({
+    controls: '1',
+    hl: 'de',
+    playsinline: '1',
+    rel: '0',
+    enablejsapi: '1',
+    origin: window.location.origin,
+  });
+  const start = Math.floor(getWatchTime(props.pageId)?.watchTime || 0);
+  if (start > 0) params.set('start', String(start));
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(props.vid)}?${params}`;
 });
 
 const finishPlayback = () => {
-  console.debug('%cPlayer', consoleStyles, 'Playback Finished');
+  nextButton.value = false;
   removeWatchTime(props.pageId);
-  // Emit the finished event
   emit('finished');
 };
+
+watch(
+  iframe,
+  (element, _, onCleanup) => {
+    nextButton.value = false;
+    if (!element) return;
+
+    const pageId = props.pageId;
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let destroy: (() => void) | undefined;
+    onCleanup(() => {
+      active = false;
+      clearInterval(timer);
+      destroy?.();
+    });
+
+    loadYouTubeApi()
+      .then(({ Player, PlayerState }) => {
+        if (!active) return;
+        const player = new Player(element, {
+          events: {
+            onStateChange: ({ target, data }) => {
+              if (!active) return;
+              clearInterval(timer);
+              if (data === PlayerState.ENDED) {
+                finishPlayback();
+                return;
+              }
+
+              const saveProgress = () => {
+                const currentTime = target.getCurrentTime();
+                const duration = target.getDuration();
+                if (!(duration > 0) || !Number.isFinite(currentTime)) return;
+                setWatchTime(pageId, currentTime, duration);
+                nextButton.value =
+                  !!props.outroTime && currentTime >= props.outroTime;
+              };
+
+              if (data === PlayerState.PLAYING) {
+                saveProgress();
+                timer = setInterval(saveProgress, 1000);
+              } else if (data === PlayerState.PAUSED) {
+                saveProgress();
+              }
+            },
+          },
+        });
+        destroy = () => player.destroy();
+      })
+      .catch(() => {
+        // The iframe's native controls still work without the tracking API.
+      });
+  },
+  { flush: 'post' },
+);
 </script>
 
 <style scoped>
