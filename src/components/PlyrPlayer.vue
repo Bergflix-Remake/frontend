@@ -7,6 +7,38 @@ const props = defineProps<{ options?: Plyr.Options }>();
 const host = ref<HTMLDivElement>();
 const player = shallowRef<Plyr>();
 
+function destroyAfterReady(instance: Plyr) {
+  const embed: { destroy?: () => void } | undefined = instance.embed;
+  if (
+    instance.provider !== 'youtube' ||
+    instance.elements.container?.isConnected ||
+    typeof embed?.destroy !== 'function'
+  ) {
+    instance.destroy();
+    return;
+  }
+
+  // Let Plyr finish its own cleanup if the detached iframe is already gone.
+  const destroyEmbed = embed.destroy;
+  embed.destroy = () => {
+    try {
+      destroyEmbed.call(embed);
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        error.message !== 'The YouTube player is not attached to the DOM.'
+      ) {
+        throw error;
+      }
+    }
+  };
+  try {
+    instance.destroy();
+  } finally {
+    embed.destroy = destroyEmbed;
+  }
+}
+
 onMounted(() => {
   const media = host.value?.firstElementChild;
   if (media instanceof HTMLElement) {
@@ -22,7 +54,7 @@ onBeforeUnmount(() => {
     instance.destroy();
   } else {
     // Plyr's destroy is a no-op until an embed is ready.
-    instance.once('ready', () => instance.destroy());
+    instance.once('ready', () => destroyAfterReady(instance));
   }
 });
 
